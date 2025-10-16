@@ -28,13 +28,36 @@ def load_csv_records(csv_path: Path) -> List[Dict[str, Any]]:
             records.append(normalized)
     return records
 
+def load_json_records(json_path: Path) -> List[Dict[str, Any]]:
+    if not json_path.exists():
+        raise FileNotFoundError(f"JSON file not found at: {json_path}")
+    with json_path.open(mode="r", encoding="utf-8") as f:
+        payload = json.load(f)
+    if isinstance(payload, list):
+        # Expect list[dict]
+        return payload
+    if isinstance(payload, dict) and "data" in payload and isinstance(payload["data"], list):
+        return payload["data"]
+    raise ValueError("JSON must be an array of objects or have a top-level 'data' array")
+
 
 def create_app() -> Flask:
     app = Flask(__name__)
 
     base_dir = Path(__file__).resolve().parent
-    csv_file = os.getenv("CSV_FILE", str(base_dir / "DSDuAnDuDieuKienHuyDongVon.csv"))
-    data_cache: List[Dict[str, Any]] = load_csv_records(Path(csv_file))
+    # Prefer DATA_FILE, then CSV_FILE. Defaults: data.json, else CSV fallback
+    data_file_env = os.getenv("DATA_FILE")
+    csv_file_env = os.getenv("CSV_FILE")
+
+    default_json = base_dir / "data.json"
+    default_csv = base_dir / "DSDuAnDuDieuKienHuyDongVon.csv"
+
+    chosen_path = Path(data_file_env) if data_file_env else (Path(csv_file_env) if csv_file_env else (default_json if default_json.exists() else default_csv))
+
+    if chosen_path.suffix.lower() == ".json":
+        data_cache: List[Dict[str, Any]] = load_json_records(chosen_path)
+    else:
+        data_cache = load_csv_records(chosen_path)
 
     def json_response(payload: Any, status_code: int = 200) -> Any:
         return app.response_class(
